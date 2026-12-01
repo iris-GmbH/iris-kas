@@ -30,13 +30,13 @@ variables:
   KAS_LOCK_FILE_ARTIFACT_LOCATION: "${CI_PROJECT_DIR}/${KAS_ARTIFACT_FOLDER}/${KAS_LOCK_FILE_NAME}"
   RUN_MAINTENANCE: "false"
   WIPE_SSTATE_CACHE: "false"
-  CYCLONEDX_EXPORT_DIR: "${KAS_TMPDIR}/deploy/cyclonedx-export"
-  CYCLONEDX_EXPORT_SBOM: "${CYCLONEDX_EXPORT_DIR}/bom.json"
-  CYCLONEDX_EXPORT_VEX: "${CYCLONEDX_EXPORT_DIR}/vex.json"
-  DEPENDENCYTRACK_API_URL: "http://iris-devops-dependencytrack-api.dependencytrack.svc.cluster.local/api"
+  DEPENDENCYTRACK_API_URL: "https://dependencytrack.devops.defra01.iris-sensing.net/api"
   # default dependencytrack project (develop) for the specified multi_conf if not overriden during release
   # must be of the format ${MULTI_CONF}_DEPENDENCYTRACK_PROJECT | tr '[:lower:]-' '[:upper:]_'
   IMX8MP_IRMA6R2_DEPENDENCYTRACK_PROJECT: c8bcea87-ba60-45cf-a45f-51d956681850
+  IMX93_MATRIXUP_DEPENDENCYTRACK_PROJECT: 96d6ca69-5992-4bc1-82b9-9c0f852a4cb9
+  IMX8MP_IRMA6R2_DEPENDENCYTRACK_PARENT_PROJECT: deefe32d-51f9-4a94-8c93-1b52d603023b
+  IMX93_MATRIXUP_DEPENDENCYTRACK_PARENT_PROJECT: 549b0eae-6312-4905-bd42-78800a155fcf
   FORCE_DEPENDENCYTRACK: "false"
 
 ########################
@@ -95,11 +95,16 @@ include:
     - imx8mp-irma6r2
     - imx93-matrixup
 
+.dependencytrack_multi_confs: &dependencytrack_multi_confs
+  MULTI_CONF:
+    - imx8mp-irma6r2
+    - imx93-matrixup
+
 .oci_multi_confs: &oci_multi_confs
   MULTI_CONF:
     - qemux86-64-r1
     - qemux86-64-r2
-    - qemux86-64-matrix
+    - qemux86-64-matrixup
 
 .all_multi_confs: &all_multi_confs
   MULTI_CONF:
@@ -108,7 +113,7 @@ include:
     - imx93-matrixup
     - qemux86-64-r1
     - qemux86-64-r2
-    - qemux86-64-matrix
+    - qemux86-64-matrixup
 
 ###############
 ### STAGES ####
@@ -123,9 +128,11 @@ stages:
   - merge-request-bot
   - push-test-images
   - test
+  - systemtest-analysis
   - reliability-test
   - upload-artifacts
   - release
+  - promote-release
 
 #########################
 ### YOCTO SETUP STAGE ###
@@ -195,12 +202,14 @@ develop-ci-build-setup:
       fi
     - echo "KASFILE_EXTRA=${KASFILE_EXTRA}" >> build.env
     - echo "UPSTREAM_PIPELINE_ID=${CI_PIPELINE_ID}" >> build.env
+    - echo "USE_DEV_DEPLOY=${USE_DEV_DEPLOY:-false}" >> build.env
+    - echo "KEEP_ROBOT_LOG_ARTIFACTS=${KEEP_ROBOT_LOG_ARTIFACTS:-false}" >> build.env
     - |
       RUN_MULTI_CONF=""
       case "${BUILD_TARGETS:-}" in
           *irma6r1*) RUN_MULTI_CONF="sc573-gen6" ;;
           *irma6r2*) RUN_MULTI_CONF="imx8mp-irma6r2" ;;
-          *matrix*)  RUN_MULTI_CONF="imx93-matrixup" ;;
+          *mxup*)  RUN_MULTI_CONF="imx93-matrixup" ;;
       esac
       echo "RUN_MULTI_CONF=$RUN_MULTI_CONF" >> build.env
 
@@ -212,7 +221,7 @@ release-ci-build-setup:
   stage: ci-environment-setup
   rules:
     - !reference [.release_template, rules]
-  image: busybox:1.37.0-uclibc
+  image: busybox:1.38.0-uclibc
   tags:
     - gp-tiny
   script:
@@ -225,12 +234,14 @@ release-ci-build-setup:
     - echo "SKIP_PTEST_TESTS=false" >> build.env
     - echo "SKIP_SYSTEMTEST=false" >> build.env
     - echo "UPSTREAM_PIPELINE_ID=${CI_PIPELINE_ID}" >> build.env
+    - echo "USE_DEV_DEPLOY=${USE_DEV_DEPLOY:-true}" >> build.env
+    - echo "KEEP_ROBOT_LOG_ARTIFACTS=${KEEP_ROBOT_LOG_ARTIFACTS:-true}" >> build.env
     - |
       RUN_MULTI_CONF=""
       case "${CI_COMMIT_TAG:-}" in
           irma6r1-*) RUN_MULTI_CONF="sc573-gen6" ;;
           irma6r2-*) RUN_MULTI_CONF="imx8mp-irma6r2" ;;
-          matrix-*)  RUN_MULTI_CONF="imx93-matrixup" ;;
+          mxup-*)  RUN_MULTI_CONF="imx93-matrixup" ;;
       esac
       echo "RUN_MULTI_CONF=$RUN_MULTI_CONF" >> build.env
 
@@ -260,7 +271,7 @@ release-ensure-lockfiles-exist:
   rules:
     - !reference [.release_template, rules]
   stage: kas-lockfiles
-  image: busybox:1.37.0-uclibc
+  image: busybox:1.38.0-uclibc
   parallel:
     matrix:
       - <<: *all_multi_confs
@@ -457,9 +468,9 @@ develop-build-dev-deploy-image:
         echo "Including Osselot tasks..."
         export KASFILE_EXTRA="${KASFILE_EXTRA}:include/kas-osselot.yml"
       fi
-    # include cyclonedx tasks when R2 and default branch run
+    # Include the CycloneDX task for IRMA 6 R2 and MATRIXUP; require the default branch unless FORCE_DEPENDENCYTRACK is true
     - >
-      if ( test "${MULTI_CONF}" = "imx8mp-irma6r2" && test "${BRANCH_NAME}" = "${CI_DEFAULT_BRANCH}" ) || test "${FORCE_DEPENDENCYTRACK}" = "true"; then
+      if ( test "${MULTI_CONF}" = "imx8mp-irma6r2" || test "${MULTI_CONF}" = "imx93-matrixup" ) && ( test "${BRANCH_NAME}" = "${CI_DEFAULT_BRANCH}" || test "${FORCE_DEPENDENCYTRACK}" = "true" ); then
         echo "Including CycloneDX SBOM tasks..."
         export KASFILE_EXTRA="${KASFILE_EXTRA}:include/kas-cyclonedx.yml"
       fi
@@ -610,8 +621,8 @@ release-build-deploy:
     - !reference [.release_template, rules]
   stage: build
   tags:
-    # build on release runner
-    - iris-kas-release
+    # build on product-specific release runner
+    - iris-kas-release-${MULTI_CONF}
   parallel:
     matrix:
       - <<: *target_multi_confs
@@ -630,7 +641,7 @@ release-build-deploy:
 
 mr-artifact-links:
   rules:
-    - if: '( $CI_MERGE_REQUEST_IID || $UPSTREAM_MR_IID ) && $SKIP_MR_COMMENT != "true"'
+    - if: '( $CI_MERGE_REQUEST_IID || $UPSTREAM_HAS_MERGE_REQUEST == "true" ) && $SKIP_MR_COMMENT != "true"'
   stage: merge-request-bot
   needs:
     - job: develop-build-maintenance-image
@@ -641,6 +652,10 @@ mr-artifact-links:
       optional: true
     - job: release-ci-build-setup
       optional: true
+  tags:
+    - gp-tiny
+  variables:
+    GIT_STRATEGY: none
   image: dwdraju/alpine-curl-jq
   allow_failure: true
   script:
@@ -649,6 +664,11 @@ mr-artifact-links:
 
       echo "CI_MERGE_REQUEST_IID: $CI_MERGE_REQUEST_IID"
       echo "UPSTREAM_MR_IID: $UPSTREAM_MR_IID"
+
+      if [[ -z "$CI_MERGE_REQUEST_IID" && -z "$UPSTREAM_MR_IID" ]]; then
+          echo "No merge request is associated with this pipeline; skipping comment creation."
+          exit 0
+      fi
 
       if [[ -z "$UPSTREAM_PIPELINE_ID" ]]; then
           echo "WARNING: UPSTREAM_PIPELINE_ID is empty" >&2
@@ -718,8 +738,8 @@ mr-artifact-links:
       BODY=$(cat <<EOF
       ##### Maintenance Firmware's
       - [$(basename $ZIP_URL_R1)]($ZIP_URL_R1)
-      - [$(basename $SWU_URL_R2)]($SWU_URL_R2)/[$(basename $UUU_URL_R2)]($UUU_URL_R2)
-      - [$(basename $SWU_URL_MX)]($SWU_URL_MX)/[$(basename $UUU_URL_MX)]($UUU_URL_MX)
+      - [$(basename $SWU_URL_R2)]($SWU_URL_R2) / [$(basename $UUU_URL_R2)]($UUU_URL_R2)
+      - [$(basename $SWU_URL_MX)]($SWU_URL_MX) / [$(basename $UUU_URL_MX)]($UUU_URL_MX)
       EOF
       )
 
@@ -779,7 +799,7 @@ push-test-oci:
     KAS_ARTIFACT_SUFFIX: "-test-oci"
   tags:
     - gp-tiny
-  image: quay.io/skopeo/stable:v1.22.0
+  image: quay.io/skopeo/stable:v1.22.3
   script:
     - OCI_IMAGE=$(find "${KAS_ARTIFACT_FOLDER}" -regex ".*/deploy/.*\.rootfs-oci")
     - >-
@@ -839,16 +859,29 @@ test-oci-ptest-full:
 systemtests:
   stage: test
   rules:
-    - !reference [.release_template, rules]
+    # imx93-matrixup is not supported by the sensor-rack systemtest downstreams yet.
+    # Triggering them would filter out all downstream matrix jobs and fail with
+    # "Resulting pipeline is empty".
+    - if: '$RUN_MULTI_CONF == "imx93-matrixup"'
+      when: never
+    # Do not run systemtests for merge requests targeting the release branch.
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $RELEASE_BRANCH'
+      when: never
+    - if: '$CI_COMMIT_TAG'
+      variables:
+        RELEASE: "true"
+        ENABLE_PA_CCACHE: "false"
     - if: '$ORIGIN_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
     - if: '$SKIP_SYSTEMTEST == "false"'
     - when: manual
   needs:
+    # Use job-level firmware dependencies for both release and develop pipelines.
+    # The release/develop jobs are mutually exclusive, hence optional needs.
     - job: develop-build-maintenance-image
       optional: true
     - job: develop-ci-build-setup
       optional: true
-    - job: release-build-maintenance-image
+    - job: release-build-dev-deploy-image
       optional: true
     - job: release-ci-build-setup
       optional: true
@@ -862,16 +895,146 @@ systemtests:
     matrix:
       - NAME: restart-device
         PROJECT: mtv/test-and-measurement-application/restart-device
+        # renovate: depName=mtv/test-and-measurement-application/restart-device
+        SYSTEMTEST_REF: v1.1.8
       - NAME: systemtest-itxpt
         PROJECT: mtv/test-and-measurement-application/systemtest-itxpt
+        # renovate: depName=mtv/test-and-measurement-application/systemtest-itxpt
+        SYSTEMTEST_REF: v1.2.5
       - NAME: firmware-update-test
         PROJECT: mtv/test-and-measurement-application/firmware-update-test
+        # renovate: depName=mtv/test-and-measurement-application/firmware-update-test
+        SYSTEMTEST_REF: v1.2.4
       - NAME: factory-reset
         PROJECT: mtv/test-and-measurement-application/factory-reset
+        # renovate: depName=mtv/test-and-measurement-application/factory-reset
+        SYSTEMTEST_REF: v1.1.6
+      - NAME: irma-general
+        PROJECT: mtv/test-and-measurement-application/systemtest-irma-general
+        # renovate: depName=mtv/test-and-measurement-application/systemtest-irma-general
+        SYSTEMTEST_REF: v1.0.4
+      - NAME: irma6-webapi
+        PROJECT: mtv/test-and-measurement-application/systemtest-irma6-webapi
+        # renovate: depName=mtv/test-and-measurement-application/systemtest-irma6-webapi
+        SYSTEMTEST_REF: v1.1.9
+      - NAME: systemtest-qip
+        PROJECT: mtv/test-and-measurement-application/systemtest-qip
+        # renovate: depName=mtv/test-and-measurement-application/systemtest-qip
+        SYSTEMTEST_REF: v1.0.9
+      - NAME: systemtest-uip
+        PROJECT: mtv/test-and-measurement-application/systemtest-uip
+        # renovate: depName=mtv/test-and-measurement-application/systemtest-uip
+        SYSTEMTEST_REF: v0.1.7
+      - NAME: systemtest-vlair
+        PROJECT: mtv/test-and-measurement-application/systemtest-vlair
+        # renovate: depName=mtv/test-and-measurement-application/systemtest-vlair
+        SYSTEMTEST_REF: v1.0.0
+      - NAME: mdns-test
+        PROJECT: mtv/test-and-measurement-application/mdns-test
+        # renovate: depName=mtv/test-and-measurement-application/mdns-test
+        SYSTEMTEST_REF: v1.8.5
   trigger:
     project: $PROJECT
-    branch: develop
+    branch: $SYSTEMTEST_REF
     strategy: depend
+    forward:
+      pipeline_variables: true
+
+systemtests-teams-notification:
+  stage: systemtest-analysis
+  needs:
+    - job: systemtests
+      optional: true
+      artifacts: false
+  tags:
+    - gp-tiny
+  image: alpine:3.24
+  before_script:
+    - apk add --no-cache curl jq
+  rules:
+    - if: '$ORIGIN_PIPELINE_SOURCE == "schedule" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: always
+    - if: '$SKIP_SYSTEMTEST == "false"'
+      when: always
+    - when: never
+  script:
+    - |
+      set -eu
+
+      systemtest_bridges=$(curl --fail-with-body --silent --show-error \
+        --header "JOB-TOKEN: $CI_JOB_TOKEN" \
+        "$CI_API_V4_URL/projects/$CI_PROJECT_ID/pipelines/$CI_PIPELINE_ID/bridges?per_page=100" |
+        jq '[.[] | select(
+          .name == "systemtests" or
+          (.name | startswith("systemtests:"))
+        )]')
+
+      systemtest_count=$(printf '%s' "$systemtest_bridges" | jq 'length')
+      failed_count=$(printf '%s' "$systemtest_bridges" |
+        jq '[.[] | select(.status == "failed")] | length')
+      failed_systemtests=$(printf '%s' "$systemtest_bridges" | jq -r '
+        [ .[]
+          | select(.status == "failed")
+          | (.name | if startswith("systemtests: [") then ltrimstr("systemtests: [") | split(",")[0] else . end) as $test
+          | if .downstream_pipeline? then
+              "- " + $test + " [#" + (.downstream_pipeline.id | tostring) + "](" + .downstream_pipeline.web_url + ")"
+            else
+              "- " + $test
+            end
+        ] | join("\n")')
+      printf 'Systemtest bridges: %s\n' \
+        "$(printf '%s' "$systemtest_bridges" | jq -c '[.[] | {name, status, allow_failure, downstream_pipeline}]')"
+
+      # Pipeline duty alternates weekly: Team IRMA owns odd ISO calendar weeks,
+      # Team VerA owns even ISO calendar weeks.
+      week_number=$(date +%V | sed 's/^0//')
+      if [ $((week_number % 2)) -eq 0 ]; then
+        pipeline_duty="Team VerA"
+      else
+        pipeline_duty="Team IRMA"
+      fi
+
+      if [ "$failed_count" -gt 0 ]; then
+        card_style="attention"
+        card_title="[iris-kas] Systemtests failed [#$CI_PIPELINE_ID]($CI_PIPELINE_URL)"
+      else
+        card_style="good"
+        card_title="[iris-kas] Systemtests passed [#$CI_PIPELINE_ID]($CI_PIPELINE_URL)"
+      fi
+
+      jq \
+        --arg style "$card_style" \
+        --arg title "$card_title" \
+        --arg pipelineDuty "- Pipeline Duty: $pipeline_duty" \
+        --arg failedSystemtests "$failed_systemtests" \
+        '
+        .body[0].style = $style |
+        .body[0].items[0].text = $title |
+        .body[0].items[1].text = $pipelineDuty |
+        if $failedSystemtests == "" then . else
+          .body[0].items += [{
+            type: "TextBlock",
+            text: $failedSystemtests,
+            spacing: "None",
+            wrap: true
+          }]
+        end
+        ' .gitlab/teams-notification-card.json > teams-notification-card.rendered.json
+
+      jq -n --slurpfile card teams-notification-card.rendered.json '{
+        type: "message",
+        attachments: [{
+          contentType: "application/vnd.microsoft.card.adaptive",
+          contentUrl: null,
+          content: $card[0]
+        }]
+      }' > teams-notification-payload.json
+
+      curl --fail-with-body --silent --show-error \
+        -H 'Content-Type: application/json' \
+        --data-binary @teams-notification-payload.json \
+        "$TEAMS_WEBHOOK_URL"
+      echo "Teams notification sent for $systemtest_count systemtest bridge job(s), $failed_count failed."
 
 ##############################
 ### UPLOAD ARTIFACTS STAGE ###
@@ -896,7 +1059,7 @@ develop-push-maintenance-oci:
     KAS_ARTIFACT_SUFFIX: "-maintenance-oci"
   tags:
     - gp-tiny
-  image: quay.io/skopeo/stable:v1.22.0
+  image: quay.io/skopeo/stable:v1.22.3
   script:
     - OCI_IMAGE=$(find "${KAS_ARTIFACT_FOLDER}" -regex ".*/deploy/.*\.rootfs-oci")
     - >-
@@ -913,7 +1076,7 @@ develop-push-maintenance-oci:
 .create-sdk-container-images:
   stage: upload-artifacts
   tags:
-    - gp
+    - gp-large
   parallel:
     matrix:
       - <<: *all_multi_confs
@@ -982,7 +1145,7 @@ develop-build-reproducibility:
   allow_failure: true
   variables:
     GIT_STRATEGY: none
-  image: busybox:1.37.0-uclibc
+  image: busybox:1.38.0-uclibc
   needs:
     - job: develop-ci-build-setup
     - job: develop-create-kas-lockfiles
@@ -1002,12 +1165,15 @@ develop-build-reproducibility:
 upload-cyclonedx-to-dependencytrack:
   stage: upload-artifacts
   rules:
+    # Skip SBOM/VEX uploads for version tags with a non-final suffix.
+    - if: '$CI_COMMIT_TAG =~ /^[\w\d]+-\d+\.\d+-\d+-.+$/'
+      when: never
     - !reference [.release_template, rules]
     - if: "$CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH"
     - if: '$FORCE_DEPENDENCYTRACK == "true"'
   parallel:
     matrix:
-      - <<: *target_multi_confs
+      - <<: *dependencytrack_multi_confs
   needs:
     - job: develop-ci-build-setup
       optional: true
@@ -1050,12 +1216,146 @@ upload-cyclonedx-to-dependencytrack:
     # create and populate a seperate DT project during release, see script for more details
     - >
       if test -n "${CI_COMMIT_TAG}"; then
-        DEPENDENCYTRACK_PROJECT="$(${CI_PROJECT_DIR}/utils/scripts/create-dependencytrack-project.sh -u "${DEPENDENCYTRACK_API_URL}" -p "${DEPENDENCYTRACK_API_KEY}" -n "${MULTI_CONF}-deploy" -v "${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}")"
+        MULTI_CONF_DT_PARENT_PROJECT_VAR_NAME="${MULTI_CONF_SANITIZED}_DEPENDENCYTRACK_PARENT_PROJECT"
+        DEPENDENCYTRACK_PARENT_PROJECT="$(bash -c "printf \"${!MULTI_CONF_DT_PARENT_PROJECT_VAR_NAME}\"")"
+        if test -z "${DEPENDENCYTRACK_PARENT_PROJECT}"; then
+          echo "No DependencyTrack parent project defined for MULTI_CONF ${MULTI_CONF}. Exiting."
+          exit 123
+        fi
+        DEPENDENCYTRACK_PROJECT="$(${CI_PROJECT_DIR}/utils/scripts/create-dependencytrack-project.sh -u "${DEPENDENCYTRACK_API_URL}" -p "${DEPENDENCYTRACK_API_KEY}" -n "${MULTI_CONF}-deploy" -v "${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}" -P "${DEPENDENCYTRACK_PARENT_PROJECT}")"
       fi
-    # upload sbom and vex file
-    - SBOM_FILE="$(echo "$CYCLONEDX_EXPORT_SBOM" | sed "s%${KAS_TMPDIR}%${KAS_ARTIFACT_FOLDER}%g")"
-    - VEX_FILE="$(echo "$CYCLONEDX_EXPORT_VEX" | sed "s%${KAS_TMPDIR}%${KAS_ARTIFACT_FOLDER}%g")"
+    # meta-iris-base merges the initramfs SBOM and VEX into irma-deploy, then
+    # exports both documents using the image link name in DEPLOY_DIR_IMAGE.
+    - SBOM_FILE="$(find "${KAS_ARTIFACT_FOLDER}/deploy/images" -type f -name 'irma-deploy-*.cyclonedx.bom.json' -print -quit)"
+    - VEX_FILE="${SBOM_FILE%.bom.json}.vex.json"
+    - test -f "${SBOM_FILE}" && test -f "${VEX_FILE}"
     - ${CI_PROJECT_DIR}/utils/scripts/upload-cyclonedx-to-dependencytrack.sh -u ${DEPENDENCYTRACK_API_URL} -k ${DEPENDENCYTRACK_API_KEY} -p ${DEPENDENCYTRACK_PROJECT} -b ${SBOM_FILE} -v ${VEX_FILE}
+
+# Collect the original systemtest evidence for a release in one immutable archive.
+# The downstream projects create the sensor-rack artifacts; a bridge job cannot
+# forward those artifacts directly, so they are downloaded through the GitLab API.
+systemtest-results-archive:
+  stage: systemtest-analysis
+  rules:
+    # imx93-matrixup has no sensor-rack systemtest downstreams yet.
+    - if: '$MULTI_CONF == "imx93-matrixup"'
+      when: never
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $RELEASE_BRANCH'
+      when: never
+    - if: '$CI_COMMIT_TAG'
+      variables:
+        RELEASE: "true"
+        ENABLE_PA_CCACHE: "false"
+        SYSTEMTEST_RESULTS_ARTIFACT_REF: "$CI_COMMIT_TAG"
+    - if: '$SKIP_SYSTEMTEST == "false"'
+      when: manual
+      allow_failure: true
+  variables:
+    SYSTEMTEST_RESULTS_ARTIFACT_REF: "$CI_COMMIT_REF_SLUG"
+  tags:
+    - gp-tiny
+  image: alpine:3.24
+  needs:
+    - job: release-ci-build-setup
+      optional: true
+    - job: develop-ci-build-setup
+      optional: true
+    - job: systemtests
+      artifacts: false
+  parallel:
+    matrix:
+      - <<: *target_multi_confs
+  before_script:
+    - apk add --no-cache curl jq python3 unzip
+  script:
+    - |
+      set -eu
+
+      # Collect one archive per matrix target, regardless of the pipeline-wide
+      # RUN_MULTI_CONF value.
+      RUN_MULTI_CONF="${MULTI_CONF}"
+      export RUN_MULTI_CONF
+      results_dir="systemtest-results"
+      work_dir="$(mktemp -d)"
+      mkdir -p "${results_dir}"
+      printf '# Systemtest summary (%s)\n' "${RUN_MULTI_CONF}" > "${results_dir}/systemtest-summary.md"
+
+      curl --fail-with-body --silent --show-error \
+        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/pipelines/${CI_PIPELINE_ID}/bridges?per_page=100" \
+        | jq -c '.[] | select(
+            (.name == "systemtests" or (.name | startswith("systemtests:")))
+            and .downstream_pipeline != null
+          )' > "${work_dir}/bridges.json"
+
+      while IFS= read -r bridge; do
+        test_name=$(printf '%s' "${bridge}" | jq -r '
+          .name | if startswith("systemtests: [")
+            then ltrimstr("systemtests: [") | split(",")[0]
+            else .
+          end')
+        test_dir=$(printf '%s' "${test_name}" | tr -cs 'A-Za-z0-9._-' '_')
+        downstream_project_id=$(printf '%s' "${bridge}" | jq -er '.downstream_pipeline.project_id')
+        downstream_pipeline_id=$(printf '%s' "${bridge}" | jq -er '.downstream_pipeline.id')
+
+        curl --fail-with-body --silent --show-error \
+          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+          "${CI_API_V4_URL}/projects/${downstream_project_id}/pipelines/${downstream_pipeline_id}/jobs?include_retried=true&per_page=100" \
+          > "${work_dir}/${test_dir}-jobs.json"
+
+        sensor_job_count=$(jq --arg multi_conf "${RUN_MULTI_CONF}" '[.[] | select(
+          .retried != true and
+          .status != "skipped" and
+          (.name | contains($multi_conf)) and
+          ((.artifacts_file.filename // "") | startswith("sensor-rack-")) and
+          ((.artifacts_file.size // 0) > 0)
+        )] | length' "${work_dir}/${test_dir}-jobs.json")
+        if [ "${sensor_job_count}" -gt 1 ]; then
+          echo "${test_name} has ${sensor_job_count} sensor-rack artifact jobs; the archive layout currently supports one." >&2
+          exit 1
+        fi
+
+        {
+          printf '\n## %s\n\n' "${test_name}"
+          printf -- '- Downstream pipeline: %s\n' "${downstream_pipeline_id}"
+          jq -r --arg multi_conf "${RUN_MULTI_CONF}" '
+            .[] | select(.retried != true and (.name | contains($multi_conf))) |
+            "- " + .name + ": " + .status
+          ' "${work_dir}/${test_dir}-jobs.json"
+        } >> "${results_dir}/systemtest-summary.md"
+
+        sensor_job_id=$(jq -r --arg multi_conf "${RUN_MULTI_CONF}" '.[] | select(
+          .retried != true and
+          .status != "skipped" and
+          (.name | contains($multi_conf)) and
+          ((.artifacts_file.filename // "") | startswith("sensor-rack-")) and
+          ((.artifacts_file.size // 0) > 0)
+        ) | .id' "${work_dir}/${test_dir}-jobs.json")
+        if [ -z "${sensor_job_id}" ]; then
+          echo "No sensor-rack artifact was produced by ${test_name}." >&2
+          continue
+        fi
+
+        mkdir -p "${results_dir}/${test_dir}"
+        curl --fail-with-body --silent --show-error --location \
+          --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+          --output "${work_dir}/${test_dir}.zip" \
+          "${CI_API_V4_URL}/projects/${downstream_project_id}/jobs/${sensor_job_id}/artifacts"
+        unzip -q "${work_dir}/${test_dir}.zip" -d "${results_dir}/${test_dir}"
+      done < "${work_dir}/bridges.json"
+
+      python3 "${CI_PROJECT_DIR}/utils/scripts/create-systemtest-summary.py" "${results_dir}"
+      # GitLab extracts dependency artifacts with their original permissions.
+      # Make the collected evidence readable by the later publish-release job.
+      chmod -R a+rX "${results_dir}"
+
+      printf 'SYSTEMTEST_RESULTS_DIRECTORY=%s\n' "${results_dir}" > systemtest-results.env
+  artifacts:
+    name: "${SYSTEMTEST_RESULTS_ARTIFACT_REF}-${MULTI_CONF}-systemtest-results"
+    paths:
+      - systemtest-results/
+    reports:
+      dotenv: systemtest-results.env
 
 #####################
 ### RELEASE STAGE ###
@@ -1095,5 +1395,36 @@ publish-release:
     - job: release-archive-kas-build-environment
     - job: test-oci-ptest-iris
       artifacts: false
+    - job: systemtest-results-archive
+      optional: true
   script:
     - create_gitlab_release --debug true --gitlab-access-token ${RELEASE_TOKEN} --multi-conf ${MULTI_CONF}
+
+promote-dependencytrack-release:
+  stage: promote-release
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^[\w\d]+-\d+\.\d+-\d+-.+$/'
+      when: never
+    - if: '$CI_COMMIT_TAG && ($MULTI_CONF == "imx8mp-irma6r2" || $MULTI_CONF == "imx93-matrixup")'
+  parallel:
+    matrix:
+      - <<: *target_multi_confs
+  resource_group: "dependencytrack-latest-release-${MULTI_CONF}"
+  tags:
+    - gp-tiny
+  script:
+    - MULTI_CONF_SANITIZED="$(echo "${MULTI_CONF}" | tr '[:lower:]-' '[:upper:]_')"
+    - DEVELOP_DEPENDENCYTRACK_PROJECT="$(printenv "${MULTI_CONF_SANITIZED}_DEPENDENCYTRACK_PROJECT")"
+    - >
+      if test -z "${DEVELOP_DEPENDENCYTRACK_PROJECT}"; then
+        echo "No DependencyTrack project configured for MULTI_CONF ${MULTI_CONF}. Skipping promotion."
+        exit 0
+      fi
+    - >
+      "${CI_PROJECT_DIR}/utils/scripts/promote-dependencytrack-release.sh"
+      -u "${DEPENDENCYTRACK_API_URL}"
+      -k "${DEPENDENCYTRACK_API_KEY}"
+      -d "${DEVELOP_DEPENDENCYTRACK_PROJECT}"
+      -n "${MULTI_CONF}-deploy"
+      -v "${CI_COMMIT_TAG}-${CI_COMMIT_SHORT_SHA}"
+      -t "latest-release-${MULTI_CONF}"
