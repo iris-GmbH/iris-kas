@@ -5,4 +5,4 @@ overrides:
         meta-iris-base:
             commit: 8a296a311e72add588b9cebb2a08c8a3c55e3378
         meta-iris:
-            commit: a5fb51cd1499301d006cb44ea2ef4f54986a653d
+            commit: d10680e6b0f856acaea7b3c38ad9d1a8eb924ec4
