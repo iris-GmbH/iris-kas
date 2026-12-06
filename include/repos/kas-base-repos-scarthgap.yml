@@ -8,7 +8,7 @@ repos:
   poky:
     # renovate: depType=upstream-meta-layers branch=scarthgap
     url: "https://github.com/yoctoproject/poky"
-    commit: "1397cd85032d1582fa4f2512a3f378d71ca39291"
+    commit: "0096c7084e2bcfb9f136e827a7fe94920744ac6a"
     layers:
       meta:
       meta-poky:
