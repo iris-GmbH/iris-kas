@@ -19,4 +19,4 @@ repos:
   meta-swupdate:
     # renovate: depType=upstream-meta-layers branch=scarthgap
     url: "https://github.com/sbabic/meta-swupdate"
-    commit: "5aacc83f933cfcd244f3f7c4ff9a30d932dc9644"
+    commit: "47382d8e313f73bac8dc9b05181b8fc7c45e0f63"
