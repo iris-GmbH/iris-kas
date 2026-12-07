@@ -1296,6 +1296,8 @@ systemtest-results-archive:
         test_dir=$(printf '%s' "${test_name}" | tr -cs 'A-Za-z0-9._-' '_')
         downstream_project_id=$(printf '%s' "${bridge}" | jq -er '.downstream_pipeline.project_id')
         downstream_pipeline_id=$(printf '%s' "${bridge}" | jq -er '.downstream_pipeline.id')
+        # Use the ref of the actual downstream run (the SYSTEMTEST_REF tag).
+        downstream_ref=$(printf '%s' "${bridge}" | jq -er '.downstream_pipeline.ref')
 
         curl --fail-with-body --silent --show-error \
           --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
@@ -1315,7 +1317,7 @@ systemtest-results-archive:
         fi
 
         {
-          printf '\n## %s\n\n' "${test_name}"
+          printf '\n## %s (%s)\n\n' "${test_name}" "${downstream_ref}"
           printf -- '- Downstream pipeline: %s\n' "${downstream_pipeline_id}"
           jq -r --arg multi_conf "${RUN_MULTI_CONF}" '
             .[] | select(.retried != true and (.name | contains($multi_conf))) |
