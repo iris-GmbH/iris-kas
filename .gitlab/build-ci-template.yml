@@ -852,11 +852,6 @@ test-oci-ptest-full:
 systemtests:
   stage: test
   rules:
-    # imx93-matrixup is not supported by the sensor-rack systemtest downstreams yet.
-    # Triggering them would filter out all downstream matrix jobs and fail with
-    # "Resulting pipeline is empty".
-    - if: '$RUN_MULTI_CONF == "imx93-matrixup"'
-      when: never
     # Do not run systemtests for merge requests targeting the release branch.
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $RELEASE_BRANCH'
       when: never
@@ -1236,9 +1231,6 @@ upload-cyclonedx-to-dependencytrack:
 systemtest-results-archive:
   stage: systemtest-analysis
   rules:
-    # imx93-matrixup has no sensor-rack systemtest downstreams yet.
-    - if: '$MULTI_CONF == "imx93-matrixup"'
-      when: never
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == $RELEASE_BRANCH'
       when: never
     - if: '$CI_COMMIT_TAG'
@@ -1296,6 +1288,8 @@ systemtest-results-archive:
         test_dir=$(printf '%s' "${test_name}" | tr -cs 'A-Za-z0-9._-' '_')
         downstream_project_id=$(printf '%s' "${bridge}" | jq -er '.downstream_pipeline.project_id')
         downstream_pipeline_id=$(printf '%s' "${bridge}" | jq -er '.downstream_pipeline.id')
+        # Use the ref of the actual downstream run (the SYSTEMTEST_REF tag).
+        downstream_ref=$(printf '%s' "${bridge}" | jq -er '.downstream_pipeline.ref')
 
         curl --fail-with-body --silent --show-error \
           --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
@@ -1315,7 +1309,7 @@ systemtest-results-archive:
         fi
 
         {
-          printf '\n## %s\n\n' "${test_name}"
+          printf '\n## %s (%s)\n\n' "${test_name}" "${downstream_ref}"
           printf -- '- Downstream pipeline: %s\n' "${downstream_pipeline_id}"
           jq -r --arg multi_conf "${RUN_MULTI_CONF}" '
             .[] | select(.retried != true and (.name | contains($multi_conf))) |
