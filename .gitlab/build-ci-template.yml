@@ -1238,9 +1238,17 @@ systemtest-results-archive:
         RELEASE: "true"
         ENABLE_PA_CCACHE: "false"
         SYSTEMTEST_RESULTS_ARTIFACT_REF: "$CI_COMMIT_TAG"
-    - if: '$SKIP_SYSTEMTEST == "false"'
-      when: manual
+    - when: manual
       allow_failure: true
+      # Depending on optional manual systemtests also skips this job when
+      # any matrix entry is not started. Keep manual collection independent
+      # so results can be archived after running only selected systemtests.
+      # Release archives retain the job-level needs and wait for all tests.
+      needs:
+        - job: release-ci-build-setup
+          optional: true
+        - job: develop-ci-build-setup
+          optional: true
   variables:
     SYSTEMTEST_RESULTS_ARTIFACT_REF: "$CI_COMMIT_REF_SLUG"
   tags:
@@ -1268,8 +1276,6 @@ systemtest-results-archive:
       export RUN_MULTI_CONF
       results_dir="systemtest-results"
       work_dir="$(mktemp -d)"
-      mkdir -p "${results_dir}"
-      printf '# Systemtest summary (%s)\n' "${RUN_MULTI_CONF}" > "${results_dir}/systemtest-summary.md"
 
       curl --fail-with-body --silent --show-error \
         --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
@@ -1278,6 +1284,14 @@ systemtest-results-archive:
             (.name == "systemtests" or (.name | startswith("systemtests:")))
             and .downstream_pipeline != null
           )' > "${work_dir}/bridges.json"
+
+      if [ ! -s "${work_dir}/bridges.json" ]; then
+        echo "No systemtest downstream pipeline was triggered. Run at least one systemtest before archiving results." >&2
+        exit 1
+      fi
+
+      mkdir -p "${results_dir}"
+      printf '# Systemtest summary (%s)\n' "${RUN_MULTI_CONF}" > "${results_dir}/systemtest-summary.md"
 
       while IFS= read -r bridge; do
         test_name=$(printf '%s' "${bridge}" | jq -r '
