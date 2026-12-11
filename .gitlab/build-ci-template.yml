@@ -892,7 +892,7 @@ systemtests:
       - NAME: firmware-update-test
         PROJECT: mtv/test-and-measurement-application/firmware-update-test
         # renovate: depName=mtv/test-and-measurement-application/firmware-update-test
-        SYSTEMTEST_REF: v1.2.8
+        SYSTEMTEST_REF: v1.2.9
       - NAME: factory-reset
         PROJECT: mtv/test-and-measurement-application/factory-reset
         # renovate: depName=mtv/test-and-measurement-application/factory-reset
