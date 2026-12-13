@@ -8,4 +8,4 @@ local_conf_header:
   osselot: |
     INHERIT += "osselot"
     # renovate: depType=osselot-package-analysis gitUrl=https://github.com/Open-Source-Compliance/package-analysis.git branch=main
-    OSSELOT_SRCREV = "48794dca152c7147575672d88937f80829272af0"
+    OSSELOT_SRCREV = "4089ebdbc2ae04ac9fc1a86c2f05d5787135b1ea"
