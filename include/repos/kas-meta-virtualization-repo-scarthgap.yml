@@ -8,4 +8,4 @@ repos:
   meta-virtualization:
     # renovate: depType=upstream-meta-layers branch=scarthgap
     url: "https://git.yoctoproject.org/meta-virtualization"
-    commit: "aba8c0f4e1a7251e80aabeac261cc5825de9a760"
+    commit: "d14f92df630ea4d7e77b1fc0504c837db9c72611"
