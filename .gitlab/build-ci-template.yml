@@ -884,7 +884,7 @@ systemtests:
       - NAME: restart-device
         PROJECT: mtv/test-and-measurement-application/restart-device
         # renovate: depName=mtv/test-and-measurement-application/restart-device
-        SYSTEMTEST_REF: v1.1.11
+        SYSTEMTEST_REF: v1.1.12
       - NAME: systemtest-itxpt
         PROJECT: mtv/test-and-measurement-application/systemtest-itxpt
         # renovate: depName=mtv/test-and-measurement-application/systemtest-itxpt
