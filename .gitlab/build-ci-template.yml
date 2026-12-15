@@ -892,7 +892,7 @@ systemtests:
       - NAME: firmware-update-test
         PROJECT: mtv/test-and-measurement-application/firmware-update-test
         # renovate: depName=mtv/test-and-measurement-application/firmware-update-test
-        SYSTEMTEST_REF: v1.2.9
+        SYSTEMTEST_REF: v1.2.10
       - NAME: factory-reset
         PROJECT: mtv/test-and-measurement-application/factory-reset
         # renovate: depName=mtv/test-and-measurement-application/factory-reset
@@ -904,7 +904,7 @@ systemtests:
       - NAME: irma6-webapi
         PROJECT: mtv/test-and-measurement-application/systemtest-irma6-webapi
         # renovate: depName=mtv/test-and-measurement-application/systemtest-irma6-webapi
-        SYSTEMTEST_REF: v1.1.14
+        SYSTEMTEST_REF: v1.1.15
       - NAME: systemtest-qip
         PROJECT: mtv/test-and-measurement-application/systemtest-qip
         # renovate: depName=mtv/test-and-measurement-application/systemtest-qip
