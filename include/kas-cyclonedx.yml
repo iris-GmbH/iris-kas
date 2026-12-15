@@ -11,3 +11,5 @@ env:
 local_conf_header:
   cyclonedx: |
     INHERIT += "cyclonedx-export"
+    # Assess deploy kernel CVEs using the compiled-source DWARF evidence.
+    CYCLONEDX_VEX_ADD_KERNEL_CVE:poky-iris-deploy = "1"

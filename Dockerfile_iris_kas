@@ -13,6 +13,7 @@ RUN set -ex \
         ca-certificates \
         cmake \
         jq \
+        python3-packaging \
         python3-pip \
         python3-click \
         python3-requests \
